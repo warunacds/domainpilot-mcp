@@ -1,0 +1,32 @@
+# Deploys the remote MCP endpoint (Fly app domainpilot-mcp) on every push to
+# main, once the tests pass.
+
+name: Fly Deploy
+on:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  deploy:
+    name: Deploy app
+    runs-on: ubuntu-latest
+    concurrency: deploy-group    # one deploy at a time
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22    # as in the Dockerfile
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # Pinned to a commit: this job holds the deploy token.
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+      - run: flyctl deploy --remote-only
+        env:
+          # Deploy token scoped to domainpilot-mcp only.
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      # The machines stop when idle, so the deploy alone never starts the new
+      # release: this request does. The path needs no sign-in.
+      - run: curl -fsS --retry 3 --retry-delay 5 --max-time 30 -o /dev/null https://mcp.domainpilot.io/.well-known/oauth-protected-resource
